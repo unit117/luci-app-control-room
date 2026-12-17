@@ -1,10 +1,12 @@
-# Control Room for LuCI
+# Control Room for Mihomo on OpenWrt LuCI
 
-**See which exits your proxy groups use, how quickly websites respond, and when a route changes.** Control Room adds a native **Services → Control Room** view to OpenWrt. It works alongside an existing [Mihomo](https://github.com/MetaCubeX/mihomo) instance on the same router.
+**Which proxy is handling your traffic right now?** Control Room (`luci-app-control-room`) is a native OpenWrt LuCI dashboard for [Mihomo](https://github.com/MetaCubeX/mihomo) (Clash.Meta). Trace a proxy group to its active server, compare latency with download rates, and see when connections switch exits. Open **Services → Control Room** on the router.
 
-[Download the release candidate](https://github.com/unit117/luci-app-control-room/releases/tag/v2.0.0-rc1) · [Configuration](#configuration) · [Build and test](#build-and-test) · [MIT](LICENSE)
+[Download IPKs](#install) · [简体中文安装指南](docs/zh-CN.md) · [Troubleshooting slow browsing](#troubleshooting-slow-browsing) · [Configuration](#configuration) · [Build and test](#build-and-test) · [MIT](LICENSE)
 
-![Control Room dashboard with synthetic latency, transfer and incident data](docs/overview.png)
+**Read-only by default.** Bring your own local Mihomo instance. The dashboard works without an additional web server or an external monitoring service. Active checks, selector changes and automatic failover are optional.
+
+![Mihomo dashboard in OpenWrt LuCI showing exit latency, download rates and route changes](docs/overview.png)
 
 *Example data. The dashboard loads its scripts and styles locally.*
 
@@ -24,18 +26,45 @@ opkg print-architecture
 df -h /overlay
 ```
 
-Download the matching IPK and SHA256SUMS from the same release. The available package architectures are `aarch64_cortex-a53`, `aarch64_generic` and `x86_64`. Verify the SHA-256 against the listed digest before installing. Do not force an architecture mismatch. For example, after copying just the chosen IPK to the router's /tmp directory, run
+Choose the package whose **exact** architecture appears in the output. The [v2.0.0-rc1 release candidate](https://github.com/unit117/luci-app-control-room/releases/tag/v2.0.0-rc1) ships **unsigned IPKs** for opkg. No APK is provided.
+
+| `opkg print-architecture` | Download |
+| --- | --- |
+| `aarch64_cortex-a53` | [IPK for aarch64_cortex-a53](https://github.com/unit117/luci-app-control-room/releases/download/v2.0.0-rc1/luci-app-control-room_2.0.0.rc1-1_aarch64_cortex-a53.ipk) |
+| `aarch64_generic` | [IPK for aarch64_generic](https://github.com/unit117/luci-app-control-room/releases/download/v2.0.0-rc1/luci-app-control-room_2.0.0.rc1-1_aarch64_generic.ipk) |
+| `x86_64` | [IPK for x86_64](https://github.com/unit117/luci-app-control-room/releases/download/v2.0.0-rc1/luci-app-control-room_2.0.0.rc1-1_x86_64.ipk) |
+
+Copy just the chosen IPK and [SHA256SUMS](https://github.com/unit117/luci-app-control-room/releases/download/v2.0.0-rc1/SHA256SUMS) into a new empty directory on the router. Run the following in that directory. A missing or mismatched checksum stops installation. The status command prints local device and proxy details. Redact those before sharing any output.
 
 ```sh
-opkg install /tmp/luci-app-control-room_*.ipk
-/etc/init.d/controlroom enable
-/etc/init.d/controlroom start
-ubus call controlroom status
+(
+  set -e
+  set -- luci-app-control-room_*.ipk
+  [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+  digest=$(awk -v file="$1" '$2 == file { print $1 }' SHA256SUMS)
+  [ "${#digest}" -eq 64 ]
+  printf '%s  %s\n' "$digest" "$1" | sha256sum -c -
+  opkg install "./$1"
+  /etc/init.d/controlroom enable
+  /etc/init.d/controlroom start
+  ubus call controlroom status
+)
 ```
 
 Reopen LuCI after installation. The package asks rpcd to reload its plugins. If the menu is missing, sign out and back in. If the controlroom object is absent from `ubus list`, reload rpcd in a maintenance window.
 
-**Scope of testing.** The generic ARM64 IPK was installed in an OpenWrt 24.10.5 root filesystem with Mihomo 1.19.35. A browser loaded the native LuCI view and displayed a live selector. The test container ran rpcd, ubus and uHTTPd manually with a simulated board identity. Full router boot and upgrades, physical devices, the SDK recipe and the other two hardware targets remain unverified. No Mihomo core, subscription, dashboard service or controller secret is bundled. No APK is provided.
+**Scope of testing.** The generic ARM64 IPK was installed in an OpenWrt 24.10.5 root filesystem with Mihomo 1.19.35. A browser loaded the native LuCI view and displayed a live selector. The test container ran rpcd, ubus and uHTTPd manually with a simulated board identity. The Cortex-A53 IPK also ran on physical OpenWrt hardware with procd, rpcd and a local authenticated Mihomo controller in read-only mode. Full router boot and upgrades, the SDK recipe and x86-64 runtime remain unverified. No Mihomo core, subscription, dashboard service or controller secret is bundled.
+
+## Troubleshooting slow browsing
+
+1. **Find the exit.** In **Routing**, check the selected group member and the underlying server. If older connections still use another exit, compare a fresh request before changing selectors again.
+2. **Check the timeline.** Open **History** for that group. Look for route changes near the slowdown. A gap means there is no recent latency measurement. A low observed download rate can simply mean the network was idle.
+3. **Compare paths.** If you enable [active checks](#measurements-and-privacy), compare **Routed web** with **Explicit proxy** for the same HTTPS endpoint. The latter requires an HTTP or mixed proxy listening on loopback. A slow **time to first byte (TTFB)** on only one path helps narrow the investigation. The router's normal route may itself be proxied.
+4. **Check service access separately.** A successful Disney+ homepage request only confirms that the router reached the site. Streaming can still fail on a client with different rules or account restrictions.
+
+### Can I use Control Room with another Mihomo manager?
+
+Keep your existing manager in charge of subscriptions, rules and routing. Control Room needs access to a compatible local controller. Leave selector changes and failover off when another tool manages the same groups. If the dashboard reports **Mihomo unavailable**, check the controller port and secret file below. There is no need to expose the API to the LAN.
 
 ## Configuration
 
@@ -90,4 +119,4 @@ Use the same toolchain versions and SOURCE_DATE_EPOCH for reproducibility. The r
 opkg remove luci-app-control-room
 ```
 
-Review retained files in /etc/controlroom and any manually integrated rules. Removing the app leaves Mihomo running.
+Review retained files in `/etc/controlroom`, including the controller secret, and any manually integrated rules. Removing the app leaves Mihomo running.
