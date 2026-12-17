@@ -101,7 +101,9 @@ def main():
     checksums = []
     for arch in sorted(set(args.arch)):
         ipk = build(arch, epoch)
-        path = args.out / f"{PACKAGE}_{VERSION}_{arch}.ipk"
+        # GitHub normalizes tildes in asset names. Keep the opkg version inside the package.
+        filename_version = VERSION.replace("~", ".")
+        path = args.out / f"{PACKAGE}_{filename_version}_{arch}.ipk"
         path.write_bytes(ipk)
         checksums.append(f"{hashlib.sha256(ipk).hexdigest()}  {path.name}\n")
         print(path)
