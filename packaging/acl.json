@@ -1,0 +1,7 @@
+{
+	"luci-app-control-room": {
+		"description": "View Control Room and manage permitted Mihomo controls",
+		"read": { "ubus": { "controlroom": [ "status", "refresh" ] } },
+		"write": { "ubus": { "controlroom": [ "select", "policy" ] } }
+	}
+}

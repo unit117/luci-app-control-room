@@ -1,0 +1,8 @@
+{
+	"admin/services/control-room": {
+		"title": "Control Room",
+		"order": 90,
+		"action": { "type": "view", "path": "control-room" },
+		"depends": { "acl": [ "luci-app-control-room" ] }
+	}
+}
